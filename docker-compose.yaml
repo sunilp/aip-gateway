@@ -1,0 +1,15 @@
+services:
+  gateway:
+    build: .
+    ports:
+      - "9200:9200"
+    volumes:
+      - ./examples/loan_origination/policy.yaml:/etc/aip-gateway/policy.yaml
+    depends_on:
+      - mcp-server
+
+  mcp-server:
+    build: .
+    command: ["python", "-m", "examples.loan_origination.mcp_server"]
+    ports:
+      - "9100:9100"
