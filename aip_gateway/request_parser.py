@@ -11,6 +11,7 @@ class ParsedRequest:
     method: str | None = None
     task_id: str | None = None
     metadata_token: str | None = None
+    arguments: dict | None = None
 
 
 def parse_request(body: bytes, content_type: str) -> ParsedRequest:
@@ -35,12 +36,21 @@ def _parse_mcp(data: dict) -> ParsedRequest:
     method = data.get("method")
     tool_name = None
     action = None
+    arguments = None
     if method == "tools/call":
         params = data.get("params", {})
         tool_name = params.get("name")
+        raw_args = params.get("arguments")
+        if isinstance(raw_args, dict):
+            arguments = raw_args
         if tool_name:
             action = f"tool:{tool_name}"
-    return ParsedRequest(tool_name=tool_name, action=action, method=method)
+    return ParsedRequest(
+        tool_name=tool_name,
+        action=action,
+        method=method,
+        arguments=arguments,
+    )
 
 
 def _parse_a2a(data: dict) -> ParsedRequest:

@@ -17,6 +17,8 @@ class AuditEvent:
     request_id: str
     reason: str
     rule: str | None = None
+    policy_layer: str = "deterministic"
+    llm: dict | None = None
 
     def to_dict(self) -> dict:
         d: dict = {"ts": datetime.now(timezone.utc).isoformat()}
@@ -29,6 +31,8 @@ class AuditEvent:
         d["request_id"] = self.request_id
         d["reason"] = self.reason
         if self.rule is not None: d["rule"] = self.rule
+        d["policy_layer"] = self.policy_layer
+        if self.llm is not None: d["llm"] = self.llm
         return d
 
 

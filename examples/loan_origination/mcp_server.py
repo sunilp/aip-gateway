@@ -16,6 +16,7 @@ class LoanMCPHandler(BaseHTTPRequestHandler):
             "assess_risk": {"risk_rating": "LOW", "factors": ["stable income", "good credit"]},
             "approve_loan": {"status": "APPROVED", "loan_id": "L-2026-001"},
             "deny_loan": {"status": "DENIED", "loan_id": "L-2026-001"},
+            "disburse_funds": {"status": "DISBURSED", "loan_id": "L-2026-001"},
         }
         result = results.get(tool_name, {"error": f"Unknown tool: {tool_name}"})
         result["_aip_verified"] = verified

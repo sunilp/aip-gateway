@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import yaml
 
+from aip_gateway.llm_policy import LLMPolicyConfig
+
 
 @dataclass
 class AgentPolicy:
@@ -18,6 +20,8 @@ class Rule:
     action: str
     requires: list[str] = field(default_factory=list)
     deny_if: list[dict] = field(default_factory=list)
+    requires_llm_check: bool = False
+    route_intent: str = ""
 
 
 @dataclass
@@ -38,6 +42,13 @@ class GatewayPolicy:
     audit_output: str | None
     audit_log_allowed: bool
     audit_log_denied: bool
+    llm_policy: LLMPolicyConfig = field(default_factory=LLMPolicyConfig)
+
+    def find_rule_for_action(self, action: str) -> Rule | None:
+        for rule in self.rules:
+            if rule.action == action:
+                return rule
+        return None
 
     def find_agent_by_identity(self, identity: str) -> AgentPolicy | None:
         for agent in self.agents.values():
@@ -120,9 +131,19 @@ def load_policy(yaml_str: str) -> GatewayPolicy:
             action=rule_data["action"],
             requires=rule_data.get("requires", []),
             deny_if=rule_data.get("deny_if", []),
+            requires_llm_check=rule_data.get("requires_llm_check", False),
+            route_intent=rule_data.get("route_intent", ""),
         ))
 
     audit = data.get("audit", {})
+    llm_data = data.get("llm_policy", {})
+    llm_policy = LLMPolicyConfig(
+        enabled=llm_data.get("enabled", False),
+        model=llm_data.get("model", "gemma4:e2b"),
+        endpoint=llm_data.get("endpoint", "http://127.0.0.1:11434"),
+        timeout_seconds=float(llm_data.get("timeout_seconds", 5.0)),
+        fallback=llm_data.get("fallback", "deny"),
+    )
     return GatewayPolicy(
         gateway_upstream=gateway.get("upstream", "http://localhost:8080"),
         gateway_port=gateway.get("port", 8090),
@@ -133,6 +154,7 @@ def load_policy(yaml_str: str) -> GatewayPolicy:
         audit_output=audit.get("output"),
         audit_log_allowed=audit.get("log_allowed", True),
         audit_log_denied=audit.get("log_denied", True),
+        llm_policy=llm_policy,
     )
 
 

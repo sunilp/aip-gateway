@@ -14,6 +14,7 @@ from aip_mcp.middleware import extract_token
 
 from aip_gateway.audit_logger import AuditEvent, AuditLogger
 from aip_gateway.header_injector import inject_aip_headers, strip_aip_headers
+from aip_gateway.llm_policy import evaluate as evaluate_llm
 from aip_gateway.policy import GatewayPolicy
 from aip_gateway.request_parser import parse_request
 
@@ -59,6 +60,9 @@ def _make_handler(policy: GatewayPolicy, audit_logger: AuditLogger):
             content_type = headers.get("Content-Type", headers.get("content-type", ""))
             parsed = parse_request(body, content_type)
 
+            llm_audit: dict | None = None
+            policy_layer = "deterministic"
+
             # Policy evaluation if tool found
             if parsed.action:
                 decision = policy.evaluate(sub, parsed.action, depth, budget_usd, [], {})
@@ -76,6 +80,38 @@ def _make_handler(policy: GatewayPolicy, audit_logger: AuditLogger):
                     )
                     return
 
+                # Optional LLM-backed policy check for routes that opt in.
+                rule = policy.find_rule_for_action(parsed.action)
+                if (
+                    policy.llm_policy.enabled
+                    and rule is not None
+                    and rule.requires_llm_check
+                ):
+                    llm_decision = evaluate_llm(
+                        config=policy.llm_policy,
+                        route_intent=rule.route_intent or "(no intent declared)",
+                        tool_name=parsed.tool_name or "",
+                        arguments=parsed.arguments,
+                        scope=scope,
+                    )
+                    llm_audit = llm_decision.to_dict()
+                    policy_layer = "llm"
+                    if llm_decision.decision == "deny":
+                        self._deny(
+                            403,
+                            "llm_policy_denied",
+                            llm_decision.reason,
+                            request_id,
+                            parsed.tool_name,
+                            iss,
+                            sub,
+                            scope,
+                            depth=depth,
+                            policy_layer="llm",
+                            llm=llm_audit,
+                        )
+                        return
+
             # Log allow
             audit_logger.log(AuditEvent(
                 decision="allow",
@@ -86,6 +122,8 @@ def _make_handler(policy: GatewayPolicy, audit_logger: AuditLogger):
                 depth=depth,
                 request_id=request_id,
                 reason="valid_token_policy_passed",
+                policy_layer=policy_layer,
+                llm=llm_audit,
             ))
 
             # Strip spoofed headers, inject verified headers
@@ -135,6 +173,8 @@ def _make_handler(policy: GatewayPolicy, audit_logger: AuditLogger):
             subject: str | None,
             scope: list[str] | None,
             depth: int | None = None,
+            policy_layer: str = "deterministic",
+            llm: dict | None = None,
         ) -> None:
             audit_logger.log(AuditEvent(
                 decision="deny",
@@ -145,6 +185,8 @@ def _make_handler(policy: GatewayPolicy, audit_logger: AuditLogger):
                 depth=depth,
                 request_id=request_id,
                 reason=reason,
+                policy_layer=policy_layer,
+                llm=llm,
             ))
             self._send_json(status, {"error": reason, "message": message})
 
